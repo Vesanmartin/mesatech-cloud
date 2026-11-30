@@ -1,22 +1,26 @@
 import { useState, useEffect } from 'react';
 import { useMsal } from '@azure/msal-react';
-import { Table, Spinner, Alert, Card, Form, Button, Row, Col, Badge } from 'react-bootstrap';
+import { Table, Spinner, Alert, Card, Form, Button, Row, Col, Badge, ButtonGroup } from 'react-bootstrap';
 import { llamarBFF } from '../api/bffClient';
 import { useRoles } from '../hooks/useRoles';
 
 const ESTADOS = ['CREADA', 'ASIGNADA', 'EN_PROCESO', 'RESUELTA', 'CERRADA', 'CANCELADA'];
-const FORMULARIO_VACIO = { titulo: '', descripcion: '', categoriaId: '', prioridad: '' };
+const CANALES = [
+  { valor: 'WEB', etiqueta: 'WEB (Portal Web)' },
+  { valor: 'CALL_CENTER', etiqueta: 'CALL_CENTER (Teléfono)' },
+  { valor: 'WHATSAPP', etiqueta: 'WHATSAPP (Soporte WhatsApp)' },
+  { valor: 'CORREO', etiqueta: 'CORREO (Email)' },
+  { valor: 'PRESENCIAL', etiqueta: 'PRESENCIAL (Mesa Presencial)' }
+];
+const SLA_POR_PRIORIDAD = { URGENTE: 2, ALTA: 4, MEDIA: 24, BAJA: 48 };
+const FORMULARIO_VACIO = { titulo: '', descripcion: '', categoriaId: '', prioridad: '', canalAtencion: 'WEB' };
 
-/**
- * Solicitudes (todo sale del backend, no hay datos de ejemplo):
- * - Categorias: GET /v1/categorias-disponibles = copia local que ms-solicitudes recibio por RabbitMQ.
- * - Prioridades: GET /v1/prioridades (ms-catalogo).
- * - Cliente: ve sus solicitudes (GET /v1/solicitudes/mias).
- * - Operador y Administrador: ven todas (GET /v1/solicitudes) y cambian el estado (PATCH).
- *   La regla "no RESUELTA sin EN_PROCESO" la valida ms-solicitudes, no React.
- */
 function Solicitudes({ usuarioActivo }) {
   const { instance, accounts } = useMsal();
+  const [versionApi, setVersionApi] = useState('v1');
+  const [mostrarJson, setMostrarJson] = useState(false);
+  const [ultimoJsonCreado, setUltimoJsonCreado] = useState(null);
+
   const [solicitudes, setSolicitudes] = useState([]);
   const [categorias, setCategorias] = useState([]);
   const [prioridades, setPrioridades] = useState([]);
@@ -25,7 +29,7 @@ function Solicitudes({ usuarioActivo }) {
   const [aviso, setAviso] = useState(null);
   const [formulario, setFormulario] = useState(FORMULARIO_VACIO);
 
-  // Panel RabbitMQ (solo Administrador): publica una categoria real y muestra lo que respondio el backend
+  // Panel RabbitMQ (solo Administrador)
   const [nombreCatTest, setNombreCatTest] = useState('');
   const [descCatTest, setDescCatTest] = useState('');
   const [probandoFlujo, setProbandoFlujo] = useState(false);
@@ -39,12 +43,14 @@ function Solicitudes({ usuarioActivo }) {
 
   const llamar = (path, options) => llamarBFF(instance, accounts[0], path, options);
 
-  const cargarSolicitudes = async () => {
+  const rutaListado = (ver = versionApi) =>
+    puedeGestionar ? `/${ver}/solicitudes` : `/${ver}/solicitudes/mias`;
+
+  const cargarSolicitudes = async (ver = versionApi) => {
     try {
-      const path = puedeGestionar ? '/v1/solicitudes' : '/v1/solicitudes/mias';
-      setSolicitudes((await llamar(path)) || []);
+      setSolicitudes((await llamar(rutaListado(ver))) || []);
     } catch (err) {
-      setError(`No se pudieron cargar las solicitudes: ${err.message}`);
+      setError(`No se pudieron cargar las solicitudes (${ver}): ${err.message}`);
     }
   };
 
@@ -68,13 +74,12 @@ function Solicitudes({ usuarioActivo }) {
     if (accounts.length === 0) return;
     const cargarTodo = async () => {
       setCargando(true);
-      await Promise.all([cargarSolicitudes(), cargarCategorias(), cargarPrioridades()]);
+      await Promise.all([cargarSolicitudes(versionApi), cargarCategorias(), cargarPrioridades()]);
       setCargando(false);
     };
     cargarTodo();
-    // Se vuelve a cargar cuando llegan los roles (cambia la ruta de solicitudes)
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accounts, puedeGestionar]);
+  }, [accounts, puedeGestionar, versionApi]);
 
   const manejarCambio = (e) => {
     setFormulario({ ...formulario, [e.target.name]: e.target.value });
@@ -85,20 +90,30 @@ function Solicitudes({ usuarioActivo }) {
     setError(null);
     setAviso(null);
     try {
-      const creada = await llamar('/v1/solicitudes', {
+      const payload = {
+        titulo: formulario.titulo,
+        descripcion: formulario.descripcion,
+        categoriaId: Number(formulario.categoriaId),
+        prioridad: formulario.prioridad
+      };
+      if (versionApi === 'v2') {
+        payload.canalAtencion = formulario.canalAtencion || 'WEB';
+      }
+
+      const creada = await llamar(`/${versionApi}/solicitudes`, {
         method: 'POST',
-        body: JSON.stringify({
-          titulo: formulario.titulo,
-          descripcion: formulario.descripcion,
-          categoriaId: Number(formulario.categoriaId),
-          prioridad: formulario.prioridad
-        })
+        body: JSON.stringify(payload)
       });
-      setAviso(`Solicitud #${creada.id} creada con la categoría "${creada.categoria}".`);
+
+      setUltimoJsonCreado({ endpoint: `POST /${versionApi}/solicitudes`, respuesta: creada });
+      setAviso(
+        versionApi === 'v2'
+          ? `Solicitud #${creada.id} creada vía API v2 (categoría "${creada.categoria}", canal ${creada.canalAtencion}, SLA ${creada.slaEstimadoHoras}h).`
+          : `Solicitud #${creada.id} creada vía API v1 (categoría "${creada.categoria}", contrato clásico).`
+      );
       setFormulario(FORMULARIO_VACIO);
-      cargarSolicitudes();
+      cargarSolicitudes(versionApi);
     } catch (err) {
-      // 422: la categoria aun no llega a Solicitudes por RabbitMQ
       setError(err.message);
     }
   };
@@ -110,13 +125,11 @@ function Solicitudes({ usuarioActivo }) {
       await llamar(`/v1/solicitudes/${id}/estado?nuevoEstado=${nuevoEstado}`, { method: 'PATCH' });
       setAviso(`Solicitud #${id} cambió a ${nuevoEstado}.`);
     } catch (err) {
-      // 400: regla de negocio (no se puede RESUELTA sin pasar por EN_PROCESO)
       setError(err.message);
     }
-    cargarSolicitudes(); // siempre muestra el estado real guardado en RDS Solicitudes
+    cargarSolicitudes(versionApi);
   };
 
-  // Panel RabbitMQ: crea la categoria por el flujo real (React -> API Gateway -> BFF -> ms-catalogo)
   const publicarCategoria = async (e) => {
     e.preventDefault();
     if (!nombreCatTest.trim()) return;
@@ -127,7 +140,6 @@ function Solicitudes({ usuarioActivo }) {
         method: 'POST',
         body: JSON.stringify({ nombre: nombreCatTest, descripcion: descCatTest })
       });
-      // 201: guardada en RDS Catalogo y RabbitMQ confirmo el evento (publisher confirm)
       setLogFlujo({
         tipo: 'success',
         mensaje: `Categoría "${creada.nombre}" (categoriaId=${creada.id}) guardada en RDS Catálogo y evento confirmado por RabbitMQ. ` +
@@ -136,7 +148,6 @@ function Solicitudes({ usuarioActivo }) {
       setNombreCatTest('');
       setDescCatTest('');
     } catch (err) {
-      // 503 (P7): quedo guardada en Catalogo, pero el evento no se confirmo
       setLogFlujo({ tipo: 'danger', mensaje: err.message });
     } finally {
       setProbandoFlujo(false);
@@ -148,6 +159,8 @@ function Solicitudes({ usuarioActivo }) {
     ASIGNADA: 'info', CANCELADA: 'danger'
   }[estado] || 'secondary');
 
+  const slaPreview = SLA_POR_PRIORIDAD[(formulario.prioridad || '').trim().toUpperCase()] || 24;
+
   if (cargando) return <Spinner animation="border" />;
 
   return (
@@ -155,10 +168,53 @@ function Solicitudes({ usuarioActivo }) {
       {error && <Alert variant="danger" onClose={() => setError(null)} dismissible>{error}</Alert>}
       {aviso && <Alert variant="success" onClose={() => setAviso(null)} dismissible>{aviso}</Alert>}
 
-      {/* Formulario de Nueva Solicitud */}
+      {/* Selector de Version de API (Coexistencia real v1 y v2) */}
+      <Card className="mb-3 shadow-sm border-primary">
+        <Card.Body className="py-2 d-flex justify-content-between align-items-center flex-wrap gap-2">
+          <div>
+            <strong>Versión de API activa: </strong>
+            <Badge bg={versionApi === 'v2' ? 'success' : 'secondary'} className="me-2">
+              {versionApi.toUpperCase()}
+            </Badge>
+            <small className="text-muted">
+              {versionApi === 'v1'
+                ? 'Contrato clásico congelado (usuarioId plano, canal por defecto WEB)'
+                : 'Contrato evolucionado (solicitante.email, canalAtencion elegible y slaEstimadoHoras)'}
+            </small>
+          </div>
+          <div className="d-flex align-items-center gap-2">
+            <ButtonGroup size="sm">
+              <Button
+                variant={versionApi === 'v1' ? 'primary' : 'outline-primary'}
+                onClick={() => setVersionApi('v1')}
+              >
+                API v1 (Legacy)
+              </Button>
+              <Button
+                variant={versionApi === 'v2' ? 'success' : 'outline-success'}
+                onClick={() => setVersionApi('v2')}
+              >
+                API v2 (Extendida)
+              </Button>
+            </ButtonGroup>
+            <Button
+              size="sm"
+              variant="outline-dark"
+              onClick={() => setMostrarJson((prev) => !prev)}
+            >
+              {mostrarJson ? 'Ocultar JSON' : 'Ver JSON real'}
+            </Button>
+          </div>
+        </Card.Body>
+      </Card>
+
+      {/* Formulario de Nueva Solicitud (crea por POST /v1/solicitudes o POST /v2/solicitudes) */}
       <Card className="mb-4 shadow-sm">
         <Card.Body>
-          <Card.Title>Nueva solicitud</Card.Title>
+          <div className="d-flex justify-content-between align-items-center mb-2">
+            <Card.Title className="mb-0">Nueva solicitud</Card.Title>
+            <code className="small">POST /{versionApi}/solicitudes</code>
+          </div>
           <Form onSubmit={crear}>
             <Row className="g-3">
               <Col md={6}>
@@ -181,7 +237,7 @@ function Solicitudes({ usuarioActivo }) {
                   required
                 />
               </Col>
-              <Col md={6}>
+              <Col md={versionApi === 'v2' ? 4 : 6}>
                 <Form.Label>Categoría</Form.Label>
                 <div className="d-flex gap-2">
                   <Form.Select
@@ -205,7 +261,7 @@ function Solicitudes({ usuarioActivo }) {
                     : 'Solo aparecen las categorías que ya llegaron a Solicitudes.'}
                 </Form.Text>
               </Col>
-              <Col md={6}>
+              <Col md={versionApi === 'v2' ? 4 : 6}>
                 <Form.Label>Prioridad</Form.Label>
                 <Form.Select
                   name="prioridad"
@@ -218,22 +274,66 @@ function Solicitudes({ usuarioActivo }) {
                     <option key={p.id} value={p.nombre}>{p.nombre}</option>
                   ))}
                 </Form.Select>
+                {versionApi === 'v2' && formulario.prioridad && (
+                  <Form.Text muted>SLA estimado automático: <strong>{slaPreview} horas</strong></Form.Text>
+                )}
               </Col>
+
+              {versionApi === 'v2' && (
+                <Col md={4}>
+                  <Form.Label>Canal de atención <Badge bg="success">v2</Badge></Form.Label>
+                  <Form.Select
+                    name="canalAtencion"
+                    value={formulario.canalAtencion}
+                    onChange={manejarCambio}
+                  >
+                    {CANALES.map((c) => (
+                      <option key={c.valor} value={c.valor}>{c.etiqueta}</option>
+                    ))}
+                  </Form.Select>
+                </Col>
+              )}
             </Row>
-            <Button type="submit" variant="primary" className="mt-3">Crear</Button>
+            <Button type="submit" variant={versionApi === 'v2' ? 'success' : 'primary'} className="mt-3">
+              Crear vía {versionApi.toUpperCase()}
+            </Button>
           </Form>
         </Card.Body>
       </Card>
 
-      {/* Listado según el rol */}
+      {/* Visor opcional de JSON real devuelto por API v1 o v2 */}
+      {mostrarJson && (
+        <Card className="mb-4 shadow-sm bg-dark text-light">
+          <Card.Body>
+            <div className="d-flex justify-content-between align-items-center mb-2">
+              <strong>Respuesta JSON real · <code>GET {rutaListado(versionApi)}</code></strong>
+              <Badge bg={versionApi === 'v2' ? 'success' : 'secondary'}>{solicitudes.length} registro(s)</Badge>
+            </div>
+            <pre className="mb-2 small" style={{ maxHeight: '220px', overflow: 'auto', color: '#9ef0c8' }}>
+              {JSON.stringify(solicitudes.slice(0, 3), null, 2)}
+            </pre>
+            {ultimoJsonCreado && (
+              <>
+                <hr className="border-secondary" />
+                <strong className="small">Última creación · <code>{ultimoJsonCreado.endpoint}</code></strong>
+                <pre className="mb-0 mt-1 small" style={{ maxHeight: '160px', overflow: 'auto', color: '#fde68a' }}>
+                  {JSON.stringify(ultimoJsonCreado.respuesta, null, 2)}
+                </pre>
+              </>
+            )}
+          </Card.Body>
+        </Card>
+      )}
+
+      {/* Listado según rol y versión activa */}
       <div className="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
         <div>
           <h5 className="mb-0 d-inline me-2">Listado de solicitudes</h5>
           {puedeGestionar
-            ? <Badge bg="primary">Todas las solicitudes (Operador / Administrador)</Badge>
-            : <Badge bg="secondary">Mis solicitudes (solo consulta de estado)</Badge>}
+            ? <Badge bg="primary" className="me-1">Todas ({rutaListado(versionApi)})</Badge>
+            : <Badge bg="secondary" className="me-1">Mis solicitudes ({rutaListado(versionApi)})</Badge>}
         </div>
-        <Button variant="outline-secondary" size="sm" onClick={cargarSolicitudes}>↻ Actualizar</Button>
+        <Button variant="outline-secondary" size="sm" onClick={() => cargarSolicitudes(versionApi)}>↻ Actualizar</Button>
       </div>
 
       <Table striped bordered hover responsive className="bg-white shadow-sm">
@@ -241,17 +341,23 @@ function Solicitudes({ usuarioActivo }) {
           <tr>
             <th style={{ width: '60px' }}>ID</th>
             <th>Título y detalle</th>
-            {puedeGestionar && <th style={{ width: '200px' }}>Solicitante</th>}
-            <th style={{ width: '150px' }}>Categoría</th>
-            <th style={{ width: '110px' }}>Prioridad</th>
-            <th style={{ width: '160px' }}>Estado</th>
+            {puedeGestionar && (
+              <th style={{ width: '210px' }}>
+                {versionApi === 'v2' ? 'Solicitante (objeto v2)' : 'usuarioId (plano v1)'}
+              </th>
+            )}
+            <th style={{ width: '140px' }}>Categoría</th>
+            <th style={{ width: '105px' }}>Prioridad</th>
+            {versionApi === 'v2' && <th style={{ width: '125px' }}>Canal (v2)</th>}
+            {versionApi === 'v2' && <th style={{ width: '90px' }}>SLA (v2)</th>}
+            <th style={{ width: '155px' }}>Estado</th>
             <th style={{ width: '150px' }}>Creada</th>
           </tr>
         </thead>
         <tbody>
           {solicitudes.length === 0 ? (
             <tr>
-              <td colSpan={puedeGestionar ? 7 : 6} className="text-center text-muted py-4">
+              <td colSpan={(puedeGestionar ? 7 : 6) + (versionApi === 'v2' ? 2 : 0)} className="text-center text-muted py-4">
                 No hay solicitudes registradas.
               </td>
             </tr>
@@ -263,9 +369,19 @@ function Solicitudes({ usuarioActivo }) {
                   <div><strong>{s.titulo}</strong></div>
                   <small className="text-muted">{s.descripcion}</small>
                 </td>
-                {puedeGestionar && <td><small>{s.usuarioId}</small></td>}
+                {puedeGestionar && (
+                  <td>
+                    <small>{versionApi === 'v2' ? s.solicitante?.email : s.usuarioId}</small>
+                  </td>
+                )}
                 <td><span className="badge bg-light text-dark border">{s.categoria}</span></td>
                 <td>{s.prioridad}</td>
+                {versionApi === 'v2' && (
+                  <td><Badge bg="info" text="dark">{s.canalAtencion}</Badge></td>
+                )}
+                {versionApi === 'v2' && (
+                  <td><strong>{s.slaEstimadoHoras}h</strong></td>
+                )}
                 <td>
                   {puedeGestionar ? (
                     <Form.Select
@@ -288,8 +404,7 @@ function Solicitudes({ usuarioActivo }) {
         </tbody>
       </Table>
 
-      {/* Panel RabbitMQ (solo Administrador). Todo lo que muestra sale del backend real.
-          El estado de la cola (Ready / Unacked / Consumers) se revisa en el panel de RabbitMQ (puerto 15672). */}
+      {/* Panel RabbitMQ (solo Administrador) */}
       {esAdmin && (
         <Card className="mt-4 shadow-sm border-0">
           <Card.Body>
@@ -308,7 +423,7 @@ function Solicitudes({ usuarioActivo }) {
                 <div className="p-3 border rounded bg-light h-100 text-start">
                   <div className="d-flex justify-content-between align-items-center mb-2">
                     <strong>1. Publicador</strong>
-                    <Badge bg="primary">ms-catalogo · EC2 A</Badge>
+                    <Badge bg="primary">ms-catalogo · EC2 Catálogo</Badge>
                   </div>
                   <small className="text-muted d-block">
                     Guarda en RDS Catálogo y publica el evento CATEGORIA_CREADA:
@@ -324,7 +439,7 @@ function Solicitudes({ usuarioActivo }) {
                 <div className="p-3 border rounded bg-light h-100 text-start">
                   <div className="d-flex justify-content-between align-items-center mb-2">
                     <strong>2. Message Broker</strong>
-                    <Badge bg="warning" text="dark">RabbitMQ 4.1 · EC2 C</Badge>
+                    <Badge bg="warning" text="dark">RabbitMQ 4.1 · EC2 RabbitMQ</Badge>
                   </div>
                   <small className="text-muted d-block">
                     Enruta y retiene los mensajes en una cola durable:
@@ -340,7 +455,7 @@ function Solicitudes({ usuarioActivo }) {
                 <div className="p-3 border rounded bg-light h-100 text-start">
                   <div className="d-flex justify-content-between align-items-center mb-2">
                     <strong>3. Consumidor</strong>
-                    <Badge bg="success">ms-solicitudes · EC2 B</Badge>
+                    <Badge bg="success">ms-solicitudes · EC2 Solicitudes</Badge>
                   </div>
                   <small className="text-muted d-block">
                     Consume el mensaje, guarda la copia en su RDS y recién ahí confirma (ACK):
@@ -353,7 +468,6 @@ function Solicitudes({ usuarioActivo }) {
               </Col>
             </Row>
 
-            {/* Publicar una categoria por el flujo real */}
             <div className="p-3 border rounded bg-white mb-3">
               <small className="text-muted d-block mb-2">
                 <strong>Publicar una nueva categoría y seguir su recorrido:</strong>
@@ -392,7 +506,7 @@ function Solicitudes({ usuarioActivo }) {
               )}
 
               <small className="text-muted d-block mt-2">
-                Estado de la cola (Ready, Unacked, Consumers): panel de administración de RabbitMQ, puerto <code>15672</code> de la EC2 C.
+                Estado de la cola (Ready, Unacked, Consumers): panel de administración de RabbitMQ, puerto <code>15672</code> de EC2 RabbitMQ.
               </small>
             </div>
 

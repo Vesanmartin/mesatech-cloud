@@ -12,6 +12,9 @@ public class SolicitudDTO {
     private String usuarioId;
     private String estado;
     private LocalDateTime fechaCreacion;
+    private Long categoriaId;
+    private Integer slaEstimadoHoras;
+    private String canalAtencion;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -36,4 +39,16 @@ public class SolicitudDTO {
 
     public LocalDateTime getFechaCreacion() { return fechaCreacion; }
     public void setFechaCreacion(LocalDateTime fechaCreacion) { this.fechaCreacion = fechaCreacion; }
+
+
+    
+
+    public Long getCategoriaId() { return categoriaId; }
+    public void setCategoriaId(Long categoriaId) { this.categoriaId = categoriaId; }
+
+    public Integer getSlaEstimadoHoras() { return slaEstimadoHoras; }
+    public void setSlaEstimadoHoras(Integer slaEstimadoHoras) { this.slaEstimadoHoras = slaEstimadoHoras; }
+
+    public String getCanalAtencion() { return canalAtencion; }
+    public void setCanalAtencion(String canalAtencion) { this.canalAtencion = canalAtencion; }
 }
