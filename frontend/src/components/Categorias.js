@@ -23,6 +23,8 @@ function Categorias() {
 
   const [prioridades, setPrioridades] = useState([]);
   const [formPrio, setFormPrio] = useState(FORMULARIO_PRIO_VACIO);
+  const [editandoPrioId, setEditandoPrioId] = useState(null);
+  const [nombreEditado, setNombreEditado] = useState('');
 
   const [cargando, setCargando] = useState(false);
   const [error, setError] = useState(null);
@@ -110,6 +112,36 @@ function Categorias() {
     cargar();
   };
 
+  const iniciarEdicionPrioridad = (p) => {
+  setEditandoPrioId(p.id);
+  setNombreEditado(p.nombre);
+  };
+
+  const guardarNombrePrioridad = async (p) => {
+    setError(null);
+    setAviso(null);
+    if (!nombreEditado.trim()) return;
+    try {
+      await llamar(`/v1/prioridades/${p.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          nombre: nombreEditado,
+          nivel: p.nivel,
+          activo: p.activo ?? true
+        })
+      });
+      setAviso(`Prioridad #${p.id} renombrada de "${p.nombre}" a "${nombreEditado}".`);
+      setEditandoPrioId(null);
+      setNombreEditado('');
+    } catch (err) {
+      setError(err.message);
+    }
+    cargar();
+  };
+
+
+
+
   return (
     <div>
       {error && <Alert variant="danger" onClose={() => setError(null)} dismissible>{error}</Alert>}
@@ -177,7 +209,7 @@ function Categorias() {
                     <th>Nombre</th>
                     <th>Descripción</th>
                     <th style={{ width: '180px' }}>Sincronización</th>
-                    <th style={{ width: '70px' }}>Acción</th>
+                    <th style={{ width: '140px' }}>Acción</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -250,15 +282,39 @@ function Categorias() {
                     <tr key={p.id}>
                       <td><strong>#{p.id}</strong></td>
                       <td>
-                        <Badge bg={p.nombre === 'Urgente' || p.nombre === 'Crítica' ? 'danger' : p.nombre === 'Alta' ? 'warning' : p.nombre === 'Media' ? 'primary' : 'secondary'} text={p.nombre === 'Alta' ? 'dark' : 'white'}>
-                          {p.nombre}
-                        </Badge>
+                        {editandoPrioId === p.id ? (
+                          <Form.Control
+                            size="sm"
+                            value={nombreEditado}
+                            onChange={(e) => setNombreEditado(e.target.value)}
+                          />
+                        ) : (
+                          <Badge
+                            bg={
+                              p.nombre?.toUpperCase() === 'URGENTE' ? 'danger'
+                                : p.nombre?.toUpperCase() === 'ALTA' ? 'warning'
+                                : p.nombre?.toUpperCase() === 'MEDIA' ? 'primary'
+                                : 'secondary'
+                            }
+                            text={p.nombre?.toUpperCase() === 'ALTA' ? 'dark' : 'white'}
+                          >
+                            {p.nombre}
+                          </Badge>
+                        )}
                       </td>
                       <td>Nivel {p.nivel}</td>
                       <td className="text-center">
-                        <Button variant="outline-danger" size="sm" onClick={() => eliminarPrioridad(p.id)} title="Eliminar prioridad">
-                          🗑️
-                        </Button>
+                        {editandoPrioId === p.id ? (
+                          <div className="d-flex justify-content-center gap-1">
+                            <Button variant="success" size="sm" onClick={() => guardarNombrePrioridad(p)} title="Guardar nombre">✓</Button>
+                            <Button variant="secondary" size="sm" onClick={() => setEditandoPrioId(null)} title="Cancelar">✕</Button>
+                          </div>
+                        ) : (
+                          <div className="d-flex justify-content-center gap-1">
+                            <Button variant="outline-primary" size="sm" onClick={() => iniciarEdicionPrioridad(p)} title="Renombrar prioridad">✏️</Button>
+                            <Button variant="outline-danger" size="sm" onClick={() => eliminarPrioridad(p.id)} title="Eliminar prioridad">🗑️</Button>
+                          </div>
+                        )}
                       </td>
                     </tr>
                   ))}
