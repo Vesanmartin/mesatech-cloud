@@ -30,3 +30,29 @@ CREATE TABLE IF NOT EXISTS prioridades (
 
 -- Consultas de evidencia
 -- SELECT id, nombre, descripcion FROM categorias ORDER BY id DESC;
+-- EP3 (Kafka): auditoria de cambios de nombre de prioridad (topico: prioridades.renombradas)
+CREATE TABLE IF NOT EXISTS auditoria_cambios_prioridad (
+    id                      BIGINT       NOT NULL AUTO_INCREMENT,
+    event_id                VARCHAR(36)  NOT NULL,
+    prioridad_id            BIGINT       NOT NULL,
+    nombre_anterior         VARCHAR(255) NOT NULL,
+    nombre_nuevo            VARCHAR(255) NOT NULL,
+    resultado_revision      VARCHAR(40)  NOT NULL,
+    fecha_evento_utc        VARCHAR(40)  NOT NULL,
+    fecha_procesamiento_utc DATETIME(6)  NOT NULL,
+    topico                  VARCHAR(100) NOT NULL,
+    particion               INT          NOT NULL,
+    kafka_offset            BIGINT       NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uk_auditoria_prioridad_event UNIQUE (event_id)
+) ENGINE=InnoDB;
+
+-- 4 prioridades normalizadas del sistema (ejecutar una vez al inicializar)
+INSERT INTO prioridades (nombre, nivel, activo)
+SELECT * FROM (
+    SELECT 'BAJA' AS nombre, 1 AS nivel, b'1' AS activo
+    UNION ALL SELECT 'MEDIA',   2, b'1'
+    UNION ALL SELECT 'ALTA',    3, b'1'
+    UNION ALL SELECT 'URGENTE', 4, b'1'
+) AS tmp
+WHERE NOT EXISTS (SELECT 1 FROM prioridades LIMIT 1);

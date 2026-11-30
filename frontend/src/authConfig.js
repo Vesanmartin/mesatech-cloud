@@ -1,7 +1,9 @@
 export const msalConfig = {
   auth: {
-    clientId: "9fd2e6cb-ff60-4e0c-b508-e37a86ac6d4f",
-    authority: "https://login.microsoftonline.com/36218c1c-0f05-4845-9f7e-b6f4f6a9ccde",
+    /* este se cambia en azure por organizacion Id. de aplicación (cliente) */
+    clientId: "bc3aa0d0-92e1-458a-9dfe-f88b7945db38",
+     /* este se cambia en azure Id. de directorio (inquilino) despues de .com/ */
+    authority: "https://login.microsoftonline.com/027240aa-23db-42e4-9d64-6c3690c2c740",
     redirectUri: "http://localhost:3000"
   },
   cache: {
@@ -14,5 +16,6 @@ export const loginRequest = {
 };
 
 export const apiRequest = {
-  scopes: ["api://9fd2e6cb-ff60-4e0c-b508-e37a86ac6d4f/access_as_user"]
+  scopes: ["api://bc3aa0d0-92e1-458a-9dfe-f88b7945db38/access_as_user"]
+  /* este se cambia en azure por URI de id. de aplicación*/
 };

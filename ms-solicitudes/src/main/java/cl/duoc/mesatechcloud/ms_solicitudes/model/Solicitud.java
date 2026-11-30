@@ -43,6 +43,11 @@ public class Solicitud {
 
         private LocalDateTime fechaCreacion;
 
+          // Campos persistidos para evolucion v2 (calculados/normalizados en SolicitudService)
+        private Integer slaEstimadoHoras;
+
+        private String canalAtencion;
+
         @PrePersist 
         public void prePersist(){
                 if (estado == null){
@@ -50,6 +55,12 @@ public class Solicitud {
                 }
                 if (fechaCreacion == null){
                     fechaCreacion = LocalDateTime.now();
+                }
+                if (canalAtencion == null || canalAtencion.isBlank()) {
+                    canalAtencion = "WEB";
+                }
+                if (slaEstimadoHoras == null) {
+                    slaEstimadoHoras = 24;
                 }
 
         }

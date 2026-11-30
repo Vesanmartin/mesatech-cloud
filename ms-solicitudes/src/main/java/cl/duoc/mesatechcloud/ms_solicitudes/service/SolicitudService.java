@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import cl.duoc.mesatechcloud.ms_solicitudes.exception.SolicitudNoEncontradaException;
 import cl.duoc.mesatechcloud.ms_solicitudes.exception.TransicionEstadoInvalidaException;
 import java.util.List;
+import java.util.Set;
 
 @Service  // Acordarse que marca logica del negocio
 public class SolicitudService {
@@ -21,6 +22,10 @@ public class SolicitudService {
         this.solicitudRepository =solicitudRepository;
         this.categoriaLocalRepository = categoriaLocalRepository;
     }
+
+    private static final Set<String> CANALES_VALIDOS = Set.of(
+            "WEB", "CALL_CENTER", "WHATSAPP", "CORREO", "PRESENCIAL"
+    );
 
     /**
      * EP2: la categoria debe existir en la COPIA LOCAL (recibida por RabbitMQ).
@@ -37,6 +42,11 @@ public class SolicitudService {
 
         solicitud.setId(null);
         solicitud.setCategoria(categoria.getNombre()); // nombre tomado de la copia local, no del cliente
+        solicitud.setPrioridad(normalizarPrioridad(solicitud.getPrioridad()));
+        solicitud.setSlaEstimadoHoras(calcularSlaHoras(solicitud.getPrioridad()));
+        solicitud.setCanalAtencion(normalizarCanal(solicitud.getCanalAtencion()));
+
+
         return solicitudRepository.save(solicitud);
 
     }
@@ -63,4 +73,35 @@ public class SolicitudService {
     solicitud.setEstado(nuevoEstado);
     return solicitudRepository.save(solicitud);
     }
+
+        private String normalizarPrioridad(String prioridad) {
+        if (prioridad == null || prioridad.isBlank()) {
+            return "MEDIA";
+        }
+        String p = prioridad.trim().toUpperCase();
+        return switch (p) {
+            case "URGENTE", "ALTA", "MEDIA", "BAJA" -> p;
+            default -> p;
+        };
+    }
+
+    private int calcularSlaHoras(String prioridad) {
+        return switch (prioridad) {
+            case "URGENTE" -> 2;
+            case "ALTA" -> 4;
+            case "MEDIA" -> 24;
+            case "BAJA" -> 48;
+            default -> 24;
+        };
+    }
+
+    private String normalizarCanal(String canal) {
+        if (canal == null || canal.isBlank()) {
+            return "WEB";
+        }
+        String c = canal.trim().toUpperCase();
+        return CANALES_VALIDOS.contains(c) ? c : "WEB";
+    }
+
+
 }
