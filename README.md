@@ -1,37 +1,70 @@
 # MesaTech Cloud · DSY1107 Desarrollo Cloud Native I
 
-Continuación de la EP1 (React + MSAL, Microsoft Entra ID, AWS API Gateway, BFF con JWT, v1 y v2).
-La EP2 agrega **dos RDS independientes** y **mensajería con RabbitMQ**: cuando un administrador crea una
-categoría, **ms-catalogo** la guarda en su RDS y publica un evento; **ms-solicitudes** lo consume y guarda
-una **copia local** en su propia RDS, que se usa al registrar solicitudes.
+Evolución continua de **MesaTech Cloud** (EP1 → EP2 → EP3):
+- **EP1:** React + MSAL, Microsoft Entra ID, AWS API Gateway (HTTP API + JWT Authorizer), BFF con Spring Security y coexistencia real de **API `v1` y `v2`**.
+- **EP2:** Dos instancias **Amazon RDS** independientes (`mesatech-rds-catalogo` y `mesatech-rds-solicitudes`) y sincronización asíncrona con **RabbitMQ** (`CATEGORIA_CREADA`).
+- **EP3 (en curso):** Separación en **6 EC2 independientes** (Frontend React, BFF, `ms-catalogo`, `ms-solicitudes`, RabbitMQ y Apache Kafka) + seguimiento operativo con **Apache Kafka** (`solicitudes.creadas`, `solicitudes.estados`, `prioridades.renombradas` y `eventos.errores`).
 
 ```
-React (MSAL) → API Gateway → BFF (EC2 A) → ms-catalogo (EC2 A) → RDS Catálogo
-                                           ms-catalogo ──publica──► catalogo.exchange ──categoria.creada──► solicitudes.catalogo.queue  (RabbitMQ, EC2 C)
-                                                                                                                │ consume
-React (MSAL) → API Gateway → BFF (EC2 A) → ms-solicitudes (EC2 B) ◄──────────────────────────────────────────────┘ → RDS Solicitudes
+React (EC2 Frontend) → API Gateway → BFF (EC2 BFF) ─┬─► ms-catalogo (EC2 Catálogo)    → RDS Catálogo
+                                                    │      └─ RabbitMQ (EC2 RabbitMQ): catalogo.exchange → solicitudes.catalogo.queue
+                                                    │      └─ Kafka (EC2 Kafka): prioridades.renombradas
+                                                    └─► ms-solicitudes (EC2 Solicitudes) → RDS Solicitudes
+                                                           └─ Kafka (EC2 Kafka): solicitudes.creadas, solicitudes.estados
 ```
 
-| Componente | Ubicación | Publica / consume | Base de datos propia |
+| Componente | Ubicación | Tamaño recomendado | Base de datos propia |
 |---|---|---|---|
-| ms-catalogo (puerto 8082) | EC2 A | **Publica** `CATEGORIA_CREADA` | RDS `mesatech-rds-catalogo` (base `mesatech_catalogo`) |
-| ms-solicitudes (puerto 8081) | EC2 B | **Consume** `CATEGORIA_CREADA` | RDS `mesatech-rds-solicitudes` (base `mesatech_solicitudes`) |
-| RabbitMQ 4.1 (Docker Compose) | EC2 C (Ubuntu 24.04) | Broker | — (volumen `mesatech-rabbitmq_rabbitmq_data`) |
-| BFF (puerto 8080) | EC2 A | No accede a RDS ni a RabbitMQ | — |
-| frontend React | Local (`localhost:3000`) | — | — |
+| Frontend React (Nginx) | EC2 Frontend | `t3.micro` (1 GB) | — |
+| BFF (puerto 8080) | EC2 BFF *(separada)* | `t3.small` (2 GB) | No accede a RDS ni brokers |
+| `ms-catalogo` (puerto 8082) | EC2 Catálogo | `t3.small` (2 GB) | RDS `mesatech-rds-catalogo` (`mesatech_catalogo`) |
+| `ms-solicitudes` (puerto 8081) | EC2 Solicitudes | `t3.small` (2 GB) | RDS `mesatech-rds-solicitudes` (`mesatech_solicitudes`) |
+| RabbitMQ 4.1 (Docker Compose) | EC2 RabbitMQ (Ubuntu 24.04) | `t3.small` (2 GB) | Volumen `mesatech-rabbitmq_rabbitmq_data` |
+| Apache Kafka KRaft (EP3) | EC2 Kafka (Ubuntu 24.04) | `t3.medium` (4 GB) | Volumen persistente Kafka |
+
+---
+
+## Microsoft Entra ID (Configuración actual del equipo)
+
+El proyecto usa la organización **organizacion de Tiare** (`tiareperez1.onmicrosoft.com`), configurada **sin MFA/2FA** (Security Defaults y Campaña de registro deshabilitados) para pruebas fluidas y evaluación.
+
+| Parámetro | Valor | Dónde se usa |
+|---|---|---|
+| **Tenant ID** (`Id. de directorio`) | `027240aa-23db-42e4-9d64-6c3690c2c740` | `frontend/src/authConfig.js` (`authority`), `bff/application.properties` (`issuer-uri`), AWS API Gateway (JWT Authorizer) |
+| **Client ID** (`Id. de aplicación`) | `bc3aa0d0-92e1-458a-9dfe-f88b7945db38` | `frontend/src/authConfig.js` (`clientId` y `scopes`), `bff/application.properties` (`audiences`), AWS API Gateway (`Audience`) |
+| **Issuer URL (v2.0)** | `https://login.microsoftonline.com/027240aa-23db-42e4-9d64-6c3690c2c740/v2.0` | `bff/application.properties` y AWS API Gateway |
+| **Scope API** | `api://bc3aa0d0-92e1-458a-9dfe-f88b7945db38/access_as_user` | `frontend/src/authConfig.js` |
+| **Plataforma Redirect URI** | **SPA** (`Single-Page Application`) | `http://localhost:3000` (desarrollo) y URL HTTPS de AWS en entrega final |
+| **Manifiesto Token** | `"requestedAccessTokenVersion": 2` | Emite tokens v2.0 con claim `roles` |
+
+### Usuarios de prueba y App Roles
+
+| Usuario (correo Entra ID) | App Role (`roles` claim) | Permisos en MesaTech Cloud |
+|---|---|---|
+| `administrador.test@tiareperez1.onmicrosoft.com` | `ROLE_ADMINISTRADOR` | Crea/elimina categorías (RabbitMQ), crea/renombra/elimina prioridades, ve todas las solicitudes (`v1`/`v2`) y cambia estados |
+| `operador.test@tiareperez1.onmicrosoft.com` | `ROLE_OPERADOR` | Ve todas las solicitudes (`v1`/`v2`), crea solicitudes y cambia estados |
+| `cliente.test@tiareperez1.onmicrosoft.com` | `ROLE_CLIENTE` | Crea solicitudes (`v1`/`v2`) y consulta solo sus propias solicitudes (`/mias`) |
+
+> **Seguridad:** La contraseña de los usuarios de prueba se comparte únicamente por el canal privado del equipo. **Nunca** subir contraseñas, tokens ni archivos `.env` reales al repositorio.
+
+*(Si se migra a otra organización de Entra ID, solo se deben actualizar `frontend/src/authConfig.js`, `bff/src/main/resources/application.properties` y el JWT Authorizer de AWS API Gateway).*
+
+---
 
 ## Estructura del repositorio
 
 | Carpeta | Contenido |
 |---|---|
-| `frontend/` | React + MSAL. Pantalla de categorías (solo `ROLE_ADMINISTRADOR`) y solicitudes con categorías disponibles |
-| `bff/` | Validación JWT de Entra ID, roles, v1 y v2, proxy hacia los microservicios |
-| `ms-catalogo/` | Categorías y prioridades. **Publicador** RabbitMQ (`event/CategoriaPublisher`) |
-| `ms-solicitudes/` | Solicitudes y estados. **Consumidor** RabbitMQ (`event/CategoriaListener`) y copia local `categorias_locales` |
-| `rabbitmq/` | `compose.yaml`, `.env.example` y `definiciones/mesatech.json` (referencia de la topología: vhost, exchange, cola y binding) |
-| `sql/` | Bases, usuarios de aplicación y tablas de cada RDS |
-| `deploy/` | Servicio systemd para los componentes Java |
+| `frontend/` | React + MSAL. Selector visual `API v1` / `API v2` (crear, listar y ver JSON real), panel RabbitMQ y edición/renombrado de prioridades |
+| `bff/` | Validación JWT de Entra ID, autorización por roles, contratos `v1` congelado (`SolicitudV1Response`) y `v2` evolucionado (`SolicitudV2Response`), proxy a microservicios |
+| `ms-catalogo/` | Categorías y prioridades (`BAJA`, `MEDIA`, `ALTA`, `URGENTE`). Publicador RabbitMQ (`event/CategoriaPublisher`) |
+| `ms-solicitudes/` | Solicitudes, cálculo de SLA y canal de atención, reglas de estado, consumidor RabbitMQ (`event/CategoriaListener`) y copia local `categorias_locales` |
+| `rabbitmq/` | `compose.yaml`, `.env.example` y `definiciones/mesatech.json` |
+| `sql/` | `01_rds_catalogo.sql` y `02_rds_solicitudes.sql` (incluyen tablas base EP1/EP2 + tablas Kafka EP3) |
+| `deploy/` | Servicio systemd (`mesatech-ms.service`) para los componentes Java |
 | `docs/contrato-evento.md` | Contrato del evento `CATEGORIA_CREADA` |
+
+---
 
 ## Versiones
 
@@ -40,41 +73,45 @@ React (MSAL) → API Gateway → BFF (EC2 A) → ms-solicitudes (EC2 B) ◄─�
 | Java | 21 (OpenJDK / Temurin) |
 | Spring Boot | 4.1.1 |
 | RabbitMQ | imagen oficial `rabbitmq:4.1-management` (4.1.8) |
-| Docker Engine / Compose plugin | 29.1.3 / 2.40.3 (paquetes `docker.io` y `docker-compose-v2` de Ubuntu) |
+| Docker Engine / Compose plugin | 29.1.3 / 2.40.3 (`docker.io` y `docker-compose-v2`) |
 | SO EC2 | Ubuntu Server 24.04 LTS |
-| RDS | MySQL 8.4.11, puerto 3306, `db.t4g.micro`, sin acceso público |
+| RDS | MySQL 8.4, puerto 3306, `db.t4g.micro`, **sin acceso público** |
 | Node.js (frontend) | 20 o superior |
 
-## Red: security groups
+---
+
+## Red: Security Groups (6 EC2 + 2 RDS)
 
 | Destino | Puerto | Origen autorizado | Uso |
 |---|---|---|---|
-| EC2 C (RabbitMQ) | 5672 | SG de EC2 A y SG de EC2 B | AMQP por red privada |
-| EC2 C (RabbitMQ) | 15672 | IP administrativa /32 | Panel de administración |
-| RDS Catálogo | 3306 | `sg_catalogo` (regla en `sg_rdscatalogo`) | Solo ms-catalogo |
-| RDS Solicitudes | 3306 | `sg_solicitudes` (regla en `sg_rdssolicitudes`) | Solo ms-solicitudes |
-| EC2 A, B, C | 22 | IP administrativa /32 y lista administrada de EC2 Instance Connect (`pl-0e4bcff02b13bef1e`) | SSH |
-| EC2 B | 8081 | SG de EC2 A | BFF → ms-solicitudes por red privada |
-| EC2 A | 8080 | Integración de API Gateway (EP1) | API Gateway → BFF |
+| EC2 Frontend | 80 / 443 | Público / HTTPS | Frontend React |
+| EC2 BFF | 8080 | API Gateway | API Gateway → BFF |
+| EC2 Catálogo | 8082 | SG de EC2 BFF | BFF → `ms-catalogo` (IP privada) |
+| EC2 Solicitudes | 8081 | SG de EC2 BFF | BFF → `ms-solicitudes` (IP privada) |
+| EC2 RabbitMQ | 5672 | SG Catálogo y SG Solicitudes | AMQP por red privada |
+| EC2 RabbitMQ | 15672 | IP administrativa `/32` | Panel de administración |
+| EC2 Kafka (EP3) | 9092 | SG Catálogo y SG Solicitudes | Kafka por red privada |
+| RDS Catálogo | 3306 | SG Catálogo (`sg-rds-catalogo`) | Solo `ms-catalogo` |
+| RDS Solicitudes | 3306 | SG Solicitudes (`sg-rds-solicitudes`) | Solo `ms-solicitudes` |
+| Todas las EC2 | 22 | IP administrativa `/32` / Instance Connect | SSH |
 
-Los microservicios se conectan a RabbitMQ y entre sí por **IP privada** (no cambia al reiniciar el Learner Lab).
+> Las comunicaciones internas usan **IP privada (`172.31.x.x`)**, ya que no cambia al reiniciar el AWS Learner Lab.
 
-## 1. RabbitMQ (EC2 C)
+---
 
-Instalación desde cero de Docker y levantamiento del broker con `compose.yaml`:
+## 1. RabbitMQ (EC2 RabbitMQ)
 
 ```bash
 sudo apt update && sudo apt install -y docker.io docker-compose-v2
-sudo systemctl enable --now docker            # Docker arranca solo si la EC2 se reinicia
+sudo systemctl enable --now docker
 sudo mkdir -p /opt/mesatech-rabbitmq && cd /opt/mesatech-rabbitmq
-# copiar aquí compose.yaml y crear .env a partir de .env.example
+# copiar compose.yaml y crear .env a partir de .env.example
 sudo chmod 600 .env
 sudo docker compose up -d
 sudo docker ps
 ```
 
-Panel de administración: `http://<IP-publica-EC2-C>:15672` (puerto restringido a la IP administrativa).
-Desde el panel, con el vhost `mesatech` seleccionado, se crean:
+Panel de administración: `http://<IP-publica-EC2-RabbitMQ>:15672`. En el vhost `mesatech`:
 
 | Elemento | Nombre | Configuración |
 |---|---|---|
@@ -83,37 +120,40 @@ Desde el panel, con el vhost `mesatech` seleccionado, se crean:
 | Cola | `solicitudes.catalogo.queue` | classic, durable |
 | Binding | `catalogo.exchange` → `solicitudes.catalogo.queue` | routing key `categoria.creada` |
 
-Usuarios de aplicación (sin tags, permisos mínimos sobre `mesatech`):
-
-| Usuario | Configure | Write | Read |
+| Usuario RabbitMQ | Configure | Write | Read |
 |---|---|---|---|
 | `catalogo_publicador` | (vacío) | `^catalogo\.exchange$` | (vacío) |
 | `solicitudes_consumidor` | (vacío) | (vacío) | `^solicitudes\.catalogo\.queue$` |
 
-## 2. Bases de datos
+---
 
-`sql/01_rds_catalogo.sql` se ejecuta desde la **EC2 A** y `sql/02_rds_solicitudes.sql` desde la **EC2 B**
-(las RDS no son públicas):
+## 2. Bases de datos (2 RDS independientes)
+
+Ejecutar `sql/01_rds_catalogo.sql` desde **EC2 Catálogo** y `sql/02_rds_solicitudes.sql` desde **EC2 Solicitudes** (las RDS no tienen acceso público):
 
 ```bash
 sudo apt-get install -y mysql-client
 mysql -h <endpoint-rds> -u admin -p < 01_rds_catalogo.sql
 ```
 
-## 3. Compilar (en el PC)
+---
+
+## 3. Compilar (en el PC con Java 21+)
 
 ```bash
-cd ms-catalogo    && ./mvnw clean package -DskipTests   # target/ms-catalogo-0.0.1-SNAPSHOT.jar
+cd ms-catalogo    && ./mvnw clean package -DskipTests
 cd ms-solicitudes && ./mvnw clean package -DskipTests
 cd bff            && ./mvnw clean package -DskipTests
+cd frontend       && npm install && npm run build
 ```
 
-En Windows: `mvnw.cmd clean package -DskipTests`.
+En Windows PowerShell usar `.\mvnw.cmd clean package -DskipTests`.
 
-## 4. Desplegar un componente (EC2 A: ms-catalogo y bff · EC2 B: ms-solicitudes)
+---
+
+## 4. Desplegar un componente Java (cada uno en su propia EC2)
 
 ```bash
-# en la EC2
 sudo apt-get update && sudo apt-get install -y openjdk-21-jre-headless
 sudo mkdir -p /opt/mesatech && sudo chown ubuntu:ubuntu /opt/mesatech
 mv /tmp/ms-catalogo-*.jar /opt/mesatech/ms-catalogo.jar
@@ -123,36 +163,36 @@ sudo systemctl daemon-reload && sudo systemctl enable --now ms-catalogo
 journalctl -u ms-catalogo -f
 ```
 
-Cada componente usa su propio archivo de variables (`ms-catalogo.env`, `ms-solicitudes.env`, `bff.env`);
-ver el `.env.example` de cada carpeta.
+Repetir con `ms-solicitudes` (en EC2 Solicitudes) y `bff` (en EC2 BFF).
 
-## Arranque, detención y recuperación
+---
 
-Orden de arranque: **RDS → RabbitMQ (EC2 C) → ms-solicitudes (EC2 B) → ms-catalogo (EC2 A) → BFF (EC2 A) → frontend**.
+## Orden de arranque y operación
+
+**RDS Catálogo y RDS Solicitudes → RabbitMQ → (Kafka) → `ms-solicitudes` → `ms-catalogo` → BFF → Frontend**.
 
 | Acción | Comando |
 |---|---|
-| Detener / iniciar un componente | `sudo systemctl stop ms-solicitudes` / `start` |
+| Detener / iniciar servicio | `sudo systemctl stop ms-solicitudes` / `start` |
 | Estado y logs | `systemctl status ms-catalogo` · `journalctl -u ms-catalogo -f` |
-| Detener / iniciar el broker (conserva volumen) | `docker compose stop` / `docker compose start` |
-| Recrear el contenedor (prueba P5) | `docker compose up -d --force-recreate` (**nunca** `down -v`) |
+| Detener / iniciar broker | `docker compose stop` / `docker compose start` |
+| Recrear contenedor (conservando volumen) | `docker compose up -d --force-recreate` (**nunca** `down -v`) |
 
-## Endpoints
+---
 
-| Servicio | Método y ruta | Rol | Respuesta |
+## Endpoints y coexistencia `v1` / `v2`
+
+- **Prioridades normalizadas y SLA automático:** `URGENTE` (2h), `ALTA` (4h), `MEDIA` (24h), `BAJA` (48h).
+- **Canales de atención:** `WEB` (por defecto en `v1`), `CALL_CENTER`, `WHATSAPP`, `CORREO`, `PRESENCIAL` (elegibles en `v2`).
+
+| Servicio | Método y ruta | Rol | Contrato / Respuesta |
 |---|---|---|---|
-| BFF → ms-catalogo | `POST /v1/categorias` `{"nombre","descripcion"}` | ADMINISTRADOR | 201 guardada y publicada · 503 guardada sin evento |
-| BFF → ms-catalogo | `GET /v1/categorias` | autenticado | categorías originales |
-| BFF → ms-solicitudes | `GET /v1/categorias-disponibles` | autenticado | copia local recibida por RabbitMQ |
-| BFF → ms-solicitudes | `POST /v1/solicitudes` `{"titulo","descripcion","categoriaId","prioridad"}` | autenticado | 200 · 422 si la categoría aún no llega |
-| BFF → ms-solicitudes | `GET /v1/solicitudes/mias` · `GET /v1/solicitudes` | autenticado · OPERADOR/ADMINISTRADOR | — |
-| BFF → ms-solicitudes | `PATCH /v1/solicitudes/{id}/estado?nuevoEstado=` | OPERADOR/ADMINISTRADOR | 400 si RESUELTA sin EN_PROCESO |
-| BFF | `GET /v2/solicitudes` | autenticado | v2 con solicitante como objeto |
-
-## Límites conocidos
-
-Guardar en la RDS de Catálogo y publicar el evento son operaciones separadas: si RabbitMQ no confirma,
-la categoría queda guardada pero no llega a Solicitudes (respuesta 503 con `categoriaGuardada=true`) y
-debe republicarse manualmente. Si un mensaje se entrega dos veces, el consumidor no duplica la copia
-(`categoria_id` único), pero no existe garantía de procesamiento exactamente una vez. No se implementan
-outbox, DLQ ni reintentos avanzados (fuera del alcance de la EP2).
+| BFF → `ms-catalogo` | `POST /v1/categorias` | `ROLE_ADMINISTRADOR` | `201` guardada y publicada · `503` guardada sin evento |
+| BFF → `ms-catalogo` | `GET /v1/categorias` · `DELETE /v1/categorias/{id}` | autenticado · `ADMINISTRADOR` | Categorías originales en RDS Catálogo |
+| BFF → `ms-catalogo` | `GET/POST/PUT/DELETE /v1/prioridades` | autenticado (`GET`) · `ADMINISTRADOR` (escritura) | Gestión y renombrado de prioridades |
+| BFF → `ms-solicitudes` | `GET /v1/categorias-disponibles` | autenticado | Copia local recibida por RabbitMQ |
+| BFF → `ms-solicitudes` | `POST /v1/solicitudes` | autenticado | **v1 congelado:** crea con canal `WEB` por defecto y devuelve `usuarioId` plano (`422` si la categoría aún no llega) |
+| BFF → `ms-solicitudes` | `GET /v1/solicitudes/mias` · `GET /v1/solicitudes` | autenticado · `OPERADOR`/`ADMINISTRADOR` | **v1 congelado:** contrato plano clásico |
+| BFF → `ms-solicitudes` | `PATCH /v1/solicitudes/{id}/estado?nuevoEstado=` | `OPERADOR`/`ADMINISTRADOR` | `400` si `RESUELTA` sin `EN_PROCESO` · `404` si no existe |
+| BFF → `ms-solicitudes` | `POST /v2/solicitudes` | autenticado | **v2 evolucionado:** acepta `canalAtencion` y devuelve `solicitante: { email }`, `slaEstimadoHoras`, `canalAtencion` |
+| BFF → `ms-solicitudes` | `GET /v2/solicitudes/mias` · `GET /v2/solicitudes` | autenticado · `OPERADOR`/`ADMINISTRADOR` | **v2 evolucionado:** contrato extendido coexistiendo sin romper `v1` |
