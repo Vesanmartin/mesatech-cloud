@@ -12,3 +12,6 @@
 # Secretos: nunca al repositorio
 .env
 *.pem
+
+# Logs operativos locales (EP3)
+logs/
