@@ -30,10 +30,10 @@ El proyecto usa el tenant **`veronicasanmartin1.onmicrosoft.com`**. Los IDs se c
 
 | Parámetro | Valor | Dónde se usa |
 |---|---|---|
-| **Tenant ID** (`Id. de directorio`) | `027240aa-23db-42e4-9d64-6c3690c2c740` | `frontend/src/authConfig.js` (`authority`), `bff/application.properties` (`issuer-uri`), AWS API Gateway (JWT Authorizer) |
-| **Client ID** (`Id. de aplicación`) | `bc3aa0d0-92e1-458a-9dfe-f88b7945db38` | `frontend/src/authConfig.js` (`clientId` y `scopes`), `bff/application.properties` (`audiences`), AWS API Gateway (`Audience`) |
-| **Issuer URL (v2.0)** | `https://login.microsoftonline.com/027240aa-23db-42e4-9d64-6c3690c2c740/v2.0` | `bff/application.properties` y AWS API Gateway |
-| **Scope API** | `api://bc3aa0d0-92e1-458a-9dfe-f88b7945db38/access_as_user` | `frontend/src/authConfig.js` |
+| **Tenant ID** (`Id. de directorio`) | `36218c1c-0f05-4845-9f7e-b6f4f6a9ccde` | `frontend/src/authConfig.js` (`authority`), `bff/application.properties` (`issuer-uri`), AWS API Gateway (JWT Authorizer) |
+| **Client ID** (`Id. de aplicación`) | `9fd2e6cb-ff60-4e0c-b508-e37a86ac6d4f` | `frontend/src/authConfig.js` (`clientId` y `scopes`), `bff/application.properties` (`audiences`), AWS API Gateway (`Audience`) |
+| **Issuer URL (v2.0)** | `https://login.microsoftonline.com/36218c1c-0f05-4845-9f7e-b6f4f6a9ccde/v2.0` | `bff/application.properties` y AWS API Gateway |
+| **Scope API** | `api://9fd2e6cb-ff60-4e0c-b508-e37a86ac6d4f/access_as_user` | `frontend/src/authConfig.js` |
 | **Plataforma Redirect URI** | **SPA** (`Single-Page Application`) | `http://localhost:3000` (desarrollo) y URL HTTPS de AWS en entrega final |
 | **Manifiesto Token** | `"requestedAccessTokenVersion": 2` | Emite tokens v2.0 con claim `roles` |
 
@@ -41,9 +41,9 @@ El proyecto usa el tenant **`veronicasanmartin1.onmicrosoft.com`**. Los IDs se c
 
 | Usuario (correo Entra ID) | App Role (`roles` claim) | Permisos en MesaTech Cloud |
 |---|---|---|
-| `administrador.test@tiareperez1.onmicrosoft.com` | `ROLE_ADMINISTRADOR` | Crea/elimina categorías (RabbitMQ), crea/renombra/elimina prioridades, ve todas las solicitudes (`v1`/`v2`) y cambia estados |
-| `operador.test@tiareperez1.onmicrosoft.com` | `ROLE_OPERADOR` | Ve todas las solicitudes (`v1`/`v2`), crea solicitudes y cambia estados |
-| `cliente.test@tiareperez1.onmicrosoft.com` | `ROLE_CLIENTE` | Crea solicitudes (`v1`/`v2`) y consulta solo sus propias solicitudes (`/mias`) |
+| `administrador.test@veronicasanmartin1.onmicrosoft.com` | `ROLE_ADMINISTRADOR` | Crea/elimina categorías (RabbitMQ), crea/renombra/elimina prioridades, ve todas las solicitudes (`v1`/`v2`) y cambia estados |
+| `operador.test@veronicasanmartin1.onmicrosoft.com` | `ROLE_OPERADOR` | Ve todas las solicitudes (`v1`/`v2`), crea solicitudes y cambia estados |
+| `cliente.test@veronicasanmartin1.onmicrosoft.com` | `ROLE_CLIENTE` | Crea solicitudes (`v1`/`v2`) y consulta solo sus propias solicitudes (`/mias`) |
 
 > **Seguridad:** La contraseña de los usuarios de prueba se comparte únicamente por el canal privado del equipo. **Nunca** subir contraseñas, tokens ni archivos `.env` reales al repositorio.
 
