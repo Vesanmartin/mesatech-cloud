@@ -1,6 +1,7 @@
 package cl.duoc.mesatechcloud.ms_solicitudes.service;
 
 import cl.duoc.mesatechcloud.ms_solicitudes.exception.CategoriaNoDisponibleException;
+import cl.duoc.mesatechcloud.ms_solicitudes.kafka.producer.SolicitudEventosProducer;
 import cl.duoc.mesatechcloud.ms_solicitudes.model.CategoriaLocal;
 import cl.duoc.mesatechcloud.ms_solicitudes.model.Estado;
 import cl.duoc.mesatechcloud.ms_solicitudes.model.Solicitud;
@@ -17,10 +18,13 @@ public class SolicitudService {
 
     private final SolicitudRepository solicitudRepository;     //inywccion de dependencia por constructor, compara al @aUTOWired
     private final CategoriaLocalRepository categoriaLocalRepository;
+    private final SolicitudEventosProducer eventosProducer; // EP3: publica los hechos de negocio en Kafka
 
-    public SolicitudService(SolicitudRepository solicitudRepository, CategoriaLocalRepository categoriaLocalRepository){
+    public SolicitudService(SolicitudRepository solicitudRepository, CategoriaLocalRepository categoriaLocalRepository,
+                            SolicitudEventosProducer eventosProducer){
         this.solicitudRepository =solicitudRepository;
         this.categoriaLocalRepository = categoriaLocalRepository;
+        this.eventosProducer = eventosProducer;
     }
 
     private static final Set<String> CANALES_VALIDOS = Set.of(
@@ -47,7 +51,10 @@ public class SolicitudService {
         solicitud.setCanalAtencion(normalizarCanal(solicitud.getCanalAtencion()));
 
 
-        return solicitudRepository.save(solicitud);
+        Solicitud guardada = solicitudRepository.save(solicitud);
+        // EP3: el evento nace de la operacion real, despues de guardar en RDS
+        eventosProducer.publicarCreada(guardada);
+        return guardada;
 
     }
 
@@ -70,8 +77,14 @@ public class SolicitudService {
         );
     }
 
+    Estado estadoAnterior = solicitud.getEstado();
     solicitud.setEstado(nuevoEstado);
-    return solicitudRepository.save(solicitud);
+    Solicitud guardada = solicitudRepository.save(solicitud);
+    // EP3: solo se publica si el estado realmente cambio
+    if (estadoAnterior != nuevoEstado) {
+        eventosProducer.publicarCambioEstado(guardada.getId(), estadoAnterior, nuevoEstado);
+    }
+    return guardada;
     }
 
         private String normalizarPrioridad(String prioridad) {
