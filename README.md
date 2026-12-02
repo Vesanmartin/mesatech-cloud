@@ -26,7 +26,7 @@ React (EC2 Frontend) → API Gateway → BFF (EC2 BFF) ─┬─► ms-catalogo 
 
 ## Microsoft Entra ID (Configuración actual del equipo)
 
-El proyecto usa la organización **organizacion de Tiare** (`tiareperez1.onmicrosoft.com`), configurada **sin MFA/2FA** (Security Defaults y Campaña de registro deshabilitados) para pruebas fluidas y evaluación.
+El proyecto usa el tenant **`veronicasanmartin1.onmicrosoft.com`**. Los IDs se configuran por variables de entorno: `frontend/.env` (`REACT_APP_ENTRA_TENANT_ID`, `REACT_APP_ENTRA_CLIENT_ID`) y `bff.env` (`ENTRA_ISSUER_URI`, `ENTRA_AUDIENCE`); al cambiar de tenant se actualiza además el JWT Authorizer de API Gateway. Las integrantes del equipo están invitadas como usuarias B2B con rol Administrador.
 
 | Parámetro | Valor | Dónde se usa |
 |---|---|---|
