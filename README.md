@@ -196,3 +196,5 @@ Repetir con `ms-solicitudes` (en EC2 Solicitudes) y `bff` (en EC2 BFF).
 | BFF → `ms-solicitudes` | `PATCH /v1/solicitudes/{id}/estado?nuevoEstado=` | `OPERADOR`/`ADMINISTRADOR` | `400` si `RESUELTA` sin `EN_PROCESO` · `404` si no existe |
 | BFF → `ms-solicitudes` | `POST /v2/solicitudes` | autenticado | **v2 evolucionado:** acepta `canalAtencion` y devuelve `solicitante: { email }`, `slaEstimadoHoras`, `canalAtencion` |
 | BFF → `ms-solicitudes` | `GET /v2/solicitudes/mias` · `GET /v2/solicitudes` | autenticado · `OPERADOR`/`ADMINISTRADOR` | **v2 evolucionado:** contrato extendido coexistiendo sin romper `v1` |
+
+
